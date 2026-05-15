@@ -1,0 +1,125 @@
+{
+  "token_lifetime_seconds": 300,
+  "tenants": [
+    {"id": "meridian", "name": "Meridian Supply"},
+    {"id": "juniper", "name": "Juniper Logistics"}
+  ],
+  "audiences": [
+    {"id": "billing-api", "scopes": ["invoices:read", "invoices:approve"]},
+    {"id": "reports-api", "scopes": ["reports:read"]}
+  ],
+  "users": [
+    {
+      "id": "maya",
+      "name": "Maya Chen",
+      "tenant": "meridian",
+      "role": "Billing clerk",
+      "scopes": ["invoices:read"]
+    },
+    {
+      "id": "jordan",
+      "name": "Jordan Patel",
+      "tenant": "meridian",
+      "role": "Finance manager",
+      "scopes": ["invoices:read", "invoices:approve"]
+    },
+    {
+      "id": "riley",
+      "name": "Riley Brooks",
+      "tenant": "juniper",
+      "role": "Billing clerk",
+      "scopes": ["invoices:read"]
+    }
+  ],
+  "sessions": [
+    {"id": "maya-oidc", "user": "maya", "sign_in": "oidc"},
+    {"id": "jordan-saml", "user": "jordan", "sign_in": "brokered_saml"},
+    {"id": "riley-oidc", "user": "riley", "sign_in": "oidc"}
+  ],
+  "agents": [
+    {
+      "id": "invoice-assistant",
+      "grants": [
+        {"tenant": "meridian", "audience": "billing-api", "scopes": ["invoices:read"]},
+        {"tenant": "juniper", "audience": "billing-api", "scopes": ["invoices:read"]}
+      ]
+    },
+    {
+      "id": "approval-assistant",
+      "grants": [
+        {"tenant": "meridian", "audience": "billing-api", "scopes": ["invoices:approve"]}
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "OIDC user delegates invoice reads",
+      "request": {"session": "maya-oidc", "agent": "invoice-assistant", "tenant": "meridian", "audience": "billing-api", "scopes": ["invoices:read"]},
+      "expected_issuance": "issued",
+      "authorization_checks": [
+        {"after_seconds": 1, "required_scope": "invoices:read", "expected": "allowed"},
+        {"after_seconds": 1, "required_scope": "invoices:approve", "expected": "insufficient_scope"}
+      ]
+    },
+    {
+      "name": "SAML user delegates invoice approvals",
+      "request": {"session": "jordan-saml", "agent": "approval-assistant", "tenant": "meridian", "audience": "billing-api", "scopes": ["invoices:approve"]},
+      "expected_issuance": "issued",
+      "authorization_checks": [
+        {"after_seconds": 1, "required_scope": "invoices:approve", "expected": "allowed"}
+      ]
+    },
+    {
+      "name": "User entitlement limits delegation",
+      "request": {"session": "maya-oidc", "agent": "approval-assistant", "tenant": "meridian", "audience": "billing-api", "scopes": ["invoices:approve"]},
+      "expected_issuance": "insufficient_scope"
+    },
+    {
+      "name": "Agent grant limits delegation",
+      "request": {"session": "jordan-saml", "agent": "invoice-assistant", "tenant": "meridian", "audience": "billing-api", "scopes": ["invoices:approve"]},
+      "expected_issuance": "insufficient_scope"
+    },
+    {
+      "name": "User cannot delegate across tenants",
+      "request": {"session": "riley-oidc", "agent": "invoice-assistant", "tenant": "meridian", "audience": "billing-api", "scopes": ["invoices:read"]},
+      "expected_issuance": "tenant_mismatch"
+    },
+    {
+      "name": "Token is restricted to its intended API",
+      "request": {"session": "maya-oidc", "agent": "invoice-assistant", "tenant": "meridian", "audience": "billing-api", "scopes": ["invoices:read"]},
+      "expected_issuance": "issued",
+      "authorization_checks": [
+        {"after_seconds": 1, "audience": "reports-api", "required_scope": "reports:read", "expected": "audience_mismatch"}
+      ]
+    },
+    {
+      "name": "Token expires at the five-minute boundary",
+      "request": {"session": "riley-oidc", "agent": "invoice-assistant", "tenant": "juniper", "audience": "billing-api", "scopes": ["invoices:read"]},
+      "expected_issuance": "issued",
+      "authorization_checks": [
+        {"after_seconds": 299, "required_scope": "invoices:read", "expected": "allowed"},
+        {"after_seconds": 300, "required_scope": "invoices:read", "expected": "expired"}
+      ]
+    },
+    {
+      "name": "Session end revokes a token before it expires",
+      "request": {"session": "maya-oidc", "agent": "invoice-assistant", "tenant": "meridian", "audience": "billing-api", "scopes": ["invoices:read"]},
+      "expected_issuance": "issued",
+      "event": {"after_seconds": 60, "type": "session_ended"},
+      "authorization_checks": [
+        {"after_seconds": 59, "required_scope": "invoices:read", "expected": "allowed"},
+        {"after_seconds": 61, "required_scope": "invoices:read", "expected": "revoked"}
+      ]
+    },
+    {
+      "name": "Grant withdrawal revokes a token before it expires",
+      "request": {"session": "jordan-saml", "agent": "approval-assistant", "tenant": "meridian", "audience": "billing-api", "scopes": ["invoices:approve"]},
+      "expected_issuance": "issued",
+      "event": {"after_seconds": 60, "type": "grant_withdrawn"},
+      "authorization_checks": [
+        {"after_seconds": 59, "required_scope": "invoices:approve", "expected": "allowed"},
+        {"after_seconds": 61, "required_scope": "invoices:approve", "expected": "revoked"}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: delegation
+      POSTGRES_USER: delegation
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run make up}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "delegation", "-d", "delegation"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: local-admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Run make up}
+      KC_HOSTNAME: http://localhost:8088
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/delegation
+      KC_DB_USERNAME: delegation
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD:?Run make up}
+    ports:
+      - "127.0.0.1:8088:8080"
+    volumes:
+      - ./.state/realms:/opt/keycloak/data/import:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+  broker:
+    build: .
+    environment:
+      OIDC_ISSUER: http://localhost:8088/realms/delegation
+      OIDC_JWKS_URL: http://keycloak:8080/realms/delegation/protocol/openid-connect/certs
+      BROKER_ISSUER: http://localhost:8071
+      SIGNING_KEY_FILE: /run/broker/signing.pem
+      REVOCATION_DSN: postgresql://delegation:${POSTGRES_PASSWORD:?Run make up}@postgres:5432/delegation
+      GRANT_ADMIN_KEY: ${GRANT_ADMIN_KEY:?Run make up}
+    ports:
+      - "127.0.0.1:8071:8000"
+    volumes:
+      - ./.state/signing.pem:/run/broker/signing.pem:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+volumes:
+  postgres-data:

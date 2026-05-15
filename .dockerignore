@@ -1,0 +1,8 @@
+*
+!Dockerfile
+!requirements.txt
+!broker/
+!broker/**
+!fixtures/
+!fixtures/**
+**/__pycache__/
